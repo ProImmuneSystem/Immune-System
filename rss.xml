@@ -1,0 +1,25 @@
+---
+layout: null
+sitemap: false
+permalink: /rss.xml
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>{{ site.title | xml_escape }}</title>
+    <link>{{ "/" | absolute_url | xml_escape }}</link>
+    <description>{{ site.description | xml_escape }}</description>
+    <language>ko-KR</language>
+    {% assign src_prefix = 'src="' | append: site.url | append: '/' %}
+    {% assign href_prefix = 'href="' | append: site.url | append: '/' %}
+    {% for post in site.posts limit: 10 %}
+    <item>
+      <title>{{ post.title | xml_escape }}</title>
+      <link>{{ post.url | absolute_url | xml_escape }}</link>
+      <guid isPermaLink="true">{{ post.url | absolute_url | xml_escape }}</guid>
+      <pubDate>{{ post.date | date_to_rfc822 }}</pubDate>
+      <description>{{ post.content | replace: 'src="/', src_prefix | replace: 'href="/', href_prefix | xml_escape }}</description>
+    </item>
+    {% endfor %}
+  </channel>
+</rss>
