@@ -1,6 +1,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{% seo %}
+{% if page.layout == 'category' and page.archive_slug != page.category_slug %}
+{% seo canonical=false %}
+{% capture canonical_path %}/category/{{ page.category_slug }}/{% if page.page_number > 1 %}page/{{ page.page_number }}/{% endif %}{% endcapture %}
+<link rel="canonical" href="{{ canonical_path | absolute_url }}">
+{% elsif page.layout == 'listing' and page.listing_name == 'latest-news' %}
+{% seo canonical=false %}
+{% capture canonical_path %}/all-news/{% if page.page_number > 1 %}page/{{ page.page_number }}/{% endif %}{% endcapture %}
+<link rel="canonical" href="{{ canonical_path | absolute_url }}">
+{% else %}{% seo %}{% endif %}
 {% if site.naver_verification != empty %}<meta name="naver-site-verification" content="{{ site.naver_verification | escape }}">{% endif %}
 {% if site.google_verification != empty %}<meta name="google-site-verification" content="{{ site.google_verification | escape }}">{% endif %}
 <link rel="alternate" type="application/rss+xml" title="{{ site.title | escape }}" href="{{ '/feed.xml' | relative_url }}">

@@ -21,6 +21,17 @@ class SyncTests(unittest.TestCase):
   m.sync([],True,allow_empty=True);self.assertFalse((self.root/'_posts'/'2026-11-25-test.html').exists())
   second=dict(self.posts[0],ID=4,slug='next',URL='https://proimmunesystem.wordpress.com/2026/11/25/next/')
   m.sync([second],True);self.assertFalse((self.root/'_posts'/'2026-11-25-test.html').exists())
+ def test_duplicate_archives_excluded_from_sitemap(self):
+  post=dict(self.posts[0],categories={'면역세포':{'slug':'면역세포'}})
+  m.sync([post],True)
+  alias=(self.root/'category'/'면역세포'/'index.html').read_text()
+  canonical=(self.root/'category'/'immune-cells'/'index.html').read_text()
+  latest=(self.root/'latest-news'/'index.html').read_text()
+  all_news=(self.root/'all-news'/'index.html').read_text()
+  self.assertIn('sitemap: false',alias)
+  self.assertNotIn('sitemap: false',canonical)
+  self.assertIn('sitemap: false',latest)
+  self.assertNotIn('sitemap: false',all_news)
  def test_bad_pagination_never_returns_posts(self):
   with patch.object(m,'fetch',return_value=b'{"found":2,"posts":[]}'):
    with self.assertRaises(ValueError):m.get_posts()

@@ -133,6 +133,7 @@ def sync(posts,offline,allow_empty=False):
         for n in range(1,count+1):
             suffix='' if n==1 else 'page/'+str(n)+'/'
             data={'layout':'category','title':name,'category_slug':canonical,'archive_slug':slug,'page_number':n,'category_pages':count,'permalink':'/category/'+slug+'/'+suffix}
+            if slug != canonical: data['sitemap']=False
             raw='---\n'+'\n'.join(k+': '+json.dumps(v,ensure_ascii=False) for k,v in data.items())+'\n---\n'
             dirty+=write_if_changed(ROOT/'category'/slug/suffix/'index.html',raw)
         page_dir=ROOT/'category'/slug/'page'
@@ -144,6 +145,7 @@ def sync(posts,offline,allow_empty=False):
         for n in range(1,max(1,(len(posts)+11)//12)+1):
             suffix='' if n==1 else 'page/'+str(n)+'/'
             data={'layout':'listing','title':'전체 기사' if name=='all-news' else '최신 기사','page_number':n,'listing_name':name,'permalink':'/'+name+'/'+suffix}
+            if name == 'latest-news': data['sitemap']=False
             raw='---\n'+'\n'.join(k+': '+json.dumps(v,ensure_ascii=False) for k,v in data.items())+'\n---\n'
             dirty+=write_if_changed(ROOT/name/suffix/'index.html',raw)
         page_dir=ROOT/name/'page'
