@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Mirror all published WordPress.com posts. Fail closed before deleting on API errors."""
 import argparse, hashlib, html, json, re, sys, time, urllib.request
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse, unquote
 
@@ -85,7 +86,18 @@ def write_if_changed(path, value):
 
 def cat_name(name): return '생활 건강' if name=='생활과 여성 건강' else name
 
-def render_post(post,offline):
+def publication_dates():
+    """Keep this mirror's editorial dates stable across WordPress synchronizations."""
+    path=ROOT/'_data/publication_dates.json'
+    dates=json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    if not isinstance(dates,dict): raise ValueError('Invalid publication date overrides')
+    for post_id,date in dates.items():
+        if not post_id.isdigit() or not isinstance(date,str): raise ValueError('Invalid publication date override')
+        parsed=datetime.fromisoformat(date)
+        if parsed.tzinfo is None: raise ValueError('Publication date override needs a timezone')
+    return dates
+
+def render_post(post,offline,date_overrides=None):
     categories=[]
     for name, info in sorted((post.get('categories') or {}).items()):
         normalized=cat_name(name); slug=ALIASES.get(name) or unquote(info.get('slug') or name)
@@ -95,8 +107,16 @@ def render_post(post,offline):
     title=html.unescape(re.sub('<[^>]+>','',post.get('title') or '')).strip()
     excerpt=html.unescape(re.sub('<[^>]+>','',post.get('excerpt') or '')).replace('\n',' ').strip()
     image=image_path(post.get('featured_image') or '',offline) if post.get('featured_image') else ''
-    date=post['date']; slug=post['slug']; path=urlparse(post['URL']).path
-    data={'layout':'post','title':title,'date':date,'last_modified_at':post['modified'],'slug':slug,'categories':[], 'wp_categories':categories,'tags':list((post.get('tags') or {}).keys()),'excerpt':excerpt,'image':image,'wp_id':post['ID'],'permalink':path}
+    overrides=publication_dates() if date_overrides is None else date_overrides
+    date=overrides.get(str(post['ID']),post['date']); slug=post['slug']; path=urlparse(post['URL']).path
+    # A modified date must not precede the displayed publication date.
+    modified=post['modified']
+    if str(post['ID']) in overrides:
+        source_modified=datetime.fromisoformat(modified)
+        published=datetime.fromisoformat(date)
+        if source_modified.tzinfo is None: source_modified=source_modified.replace(tzinfo=published.tzinfo)
+        if source_modified < published: modified=date
+    data={'layout':'post','title':title,'date':date,'last_modified_at':modified,'slug':slug,'categories':[], 'wp_categories':categories,'tags':list((post.get('tags') or {}).keys()),'excerpt':excerpt,'image':image,'wp_id':post['ID'],'permalink':path}
     front='---\n'+'\n'.join(k+': '+json.dumps(v,ensure_ascii=False) for k,v in data.items())+'\n---\n'
     content=transform(post.get('content'),offline)
     # Content may contain literal Liquid. The only intended template expression is our base URL.
@@ -107,6 +127,7 @@ def render_post(post,offline):
 
 def sync(posts,offline,allow_empty=False):
     if not posts and not allow_empty: raise ValueError('Empty post list; refusing to delete local posts')
+    date_overrides=publication_dates()
     if (ROOT/'_data/home-media.json').exists():
         sources=json.loads((ROOT/'_data/home-media.json').read_text(encoding='utf-8'))
         home_images={name:image_path(url,offline) for name,url in sources.items()}
@@ -117,7 +138,7 @@ def sync(posts,offline,allow_empty=False):
         if not all(post.get(k) for k in ('ID','slug','date','modified','URL')): raise ValueError('Missing required fields')
         filename=post['date'][:10]+'-'+post['slug']+'.html'
         if '/' in filename or '..' in filename: raise ValueError('Invalid filename')
-        text, cats=render_post(post,offline)
+        text, cats=render_post(post,offline,date_overrides)
         wanted[filename] = (post,text)
         for c in cats: categories[c['slug']]=c['name']; categories[c['wp_slug']]=c['name']
     for filename,(p,text) in wanted.items(): dirty += write_if_changed(ROOT/'_posts'/filename,text)
@@ -128,7 +149,7 @@ def sync(posts,offline,allow_empty=False):
     dirty+=write_if_changed(ROOT/'_data/categories.json',json.dumps([{'slug':s,'name':n} for s,n in sorted(categories.items())],ensure_ascii=False,indent=2)+'\n')
     for slug,name in categories.items():
         canonical=ALIASES.get(name,slug)
-        total=sum(1 for post,_ in wanted.values() if any(c['slug']==canonical for c in render_post(post,offline)[1]))
+        total=sum(1 for post,_ in wanted.values() if any(c['slug']==canonical for c in render_post(post,offline,date_overrides)[1]))
         count=max(1,(total+9)//10)
         for n in range(1,count+1):
             suffix='' if n==1 else 'page/'+str(n)+'/'

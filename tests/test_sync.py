@@ -35,4 +35,22 @@ class SyncTests(unittest.TestCase):
  def test_bad_pagination_never_returns_posts(self):
   with patch.object(m,'fetch',return_value=b'{"found":2,"posts":[]}'):
    with self.assertRaises(ValueError):m.get_posts()
+ def test_editorial_dates_survive_sync_without_changing_urls_or_source(self):
+  overrides=self.root/'_data/publication_dates.json';overrides.parent.mkdir()
+  overrides.write_text(json.dumps({'3':'2026-12-10T09:00:00+09:00'}))
+  m.sync(self.posts,True)
+  path=self.root/'_posts/2026-11-25-test.html';text=path.read_text()
+  self.assertIn('date: "2026-12-10T09:00:00+09:00"',text)
+  self.assertIn('last_modified_at: "2026-12-10T09:00:00+09:00"',text)
+  self.assertIn('permalink: "/2026/11/25/test/"',text)
+  self.assertEqual(self.posts[0]['date'],'2026-11-25T10:00:00+09:00')
+  m.sync(self.posts,True);self.assertEqual(path.read_text(),text)
+  fresh=dict(self.posts[0],modified='2026-12-11T11:00:00+09:00')
+  m.sync([fresh],True)
+  self.assertIn('last_modified_at: "2026-12-11T11:00:00+09:00"',path.read_text())
+ def test_invalid_editorial_date_fails_before_writing_posts(self):
+  overrides=self.root/'_data/publication_dates.json';overrides.parent.mkdir()
+  overrides.write_text(json.dumps({'3':'not-a-date'}))
+  with self.assertRaises(ValueError):m.sync(self.posts,True)
+  self.assertEqual(list((self.root/'_posts').iterdir()),[])
 if __name__=='__main__':unittest.main()
