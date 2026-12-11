@@ -43,3 +43,37 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+  indexnow:
+    name: Notify Naver after successful deployment
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: /tmp/immune-pages-artifact
+      - name: Read the exact deployed site
+        run: |
+          mkdir -p /tmp/immune-built-site
+          tar -xf /tmp/immune-pages-artifact/artifact.tar -C /tmp/immune-built-site
+      - uses: actions/cache@v4
+        with:
+          path: .indexnow/state.json
+          key: indexnow-${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            indexnow-${{ github.repository }}-
+      - name: Test notification logic
+        run: python3 -m unittest discover -s tests -p 'test_indexnow.py'
+      - name: Notify only new, changed, or removed canonical pages
+        run: python3 scripts/notify_indexnow.py --site-dir /tmp/immune-built-site
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: indexnow-receipt
+          path: .indexnow/receipt.json
+          if-no-files-found: ignore
