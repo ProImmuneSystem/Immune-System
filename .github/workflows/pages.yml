@@ -35,7 +35,9 @@ jobs:
         env:
           JEKYLL_ENV: production
       - name: Verify deployed SEO requirements
-        run: python3 tests/check_seo.py --site-dir _site
+        run: |
+          python3 tests/check_seo.py --site-dir _site
+          python3 scripts/notify_indexnow.py --site-dir _site --dry-run --state /tmp/indexnow-preflight.json --receipt /tmp/indexnow-preflight-receipt.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

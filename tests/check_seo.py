@@ -90,6 +90,10 @@ def check(root):
     sitemap_pages = [u for u in urls if '/page/' in u]
     for u in urls:
         if not u.startswith(BASE + '/') and u != BASE: errors.append('Wrong sitemap scope: ' + u)
+        path = unquote(urlparse(u).path.removeprefix('/Immune-System/'))
+        relative = path + 'index.html' if path.endswith('/') or not path else path
+        if relative not in documents:
+            errors.append('Non-content URL in sitemap: ' + u)
     oversized = [p.relative_to(root).as_posix() for p in (root/'assets/images').glob('*') if p.stat().st_size >= 1_000_000]
     if remote_wp: errors.append('WordPress uploads remain')
     if trends: errors.append('Google Trends remains')
