@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 
 OUTPUT = Path('_data/side_news.json')
 SOURCES = {
-    'trends': 'https://trends.google.com/trending/rss?geo=KR',
     'health': 'https://www.yna.co.kr/rss/health.xml',
 }
 
@@ -25,13 +24,10 @@ def refresh(name, url):
         title = (item.findtext('title') or '').strip()
         if not title:
             continue
-        if name == 'trends':
-            url = 'https://trends.google.com/trends/explore?geo=KR&q=' + urllib.parse.quote(title)
-        else:
-            url = (item.findtext('link') or '').strip()
-            parsed = urllib.parse.urlparse(url)
-            if parsed.scheme != 'https' or parsed.hostname not in ('www.yna.co.kr', 'yna.co.kr'):
-                continue
+        url = (item.findtext('link') or '').strip()
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme != 'https' or parsed.hostname not in ('www.yna.co.kr', 'yna.co.kr'):
+            continue
         items.append({'title': title, 'url': url})
         if len(items) == 4:
             break
@@ -44,6 +40,7 @@ def main():
         old = json.loads(OUTPUT.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         old = {}
+    old = {key: value for key, value in old.items() if key in SOURCES}
     for name, url in SOURCES.items():
         try:
             old[name] = refresh(name, url)

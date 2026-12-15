@@ -1,4 +1,4 @@
-import importlib.util,json,tempfile,unittest
+import importlib.util,json,tempfile,unittest,io,os
 from pathlib import Path
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('sync_wp',Path(__file__).resolve().parents[1]/'scripts/sync_wp.py')
@@ -53,4 +53,33 @@ class SyncTests(unittest.TestCase):
   overrides.write_text(json.dumps({'3':'not-a-date'}))
   with self.assertRaises(ValueError):m.sync(self.posts,True)
   self.assertEqual(list((self.root/'_posts').iterdir()),[])
+ def test_pagination_flags_and_titles_survive_another_sync(self):
+  posts=[dict(self.posts[0],ID=i,slug=f'post-{i}',URL=f'https://proimmunesystem.wordpress.com/2026/11/25/post-{i}/') for i in range(1,26)]
+  m.sync(posts,True);m.sync(posts,True)
+  for rel,title in [('all-news/page/2/index.html','전체 기사 2페이지'),('category/immune-cells/page/2/index.html','면역세포 2페이지')]:
+   text=(self.root/rel).read_text();self.assertIn('sitemap: false',text);self.assertIn(title,text)
+ def test_static_images_and_proxy_urls_are_downloaded_locally(self):
+  from PIL import Image
+  buf=io.BytesIO();Image.new('RGB',(100,100),'white').save(buf,format='PNG')
+  (self.root/'_data').mkdir();(self.root/'_data/static-media.json').write_text(json.dumps({'ad':'https://proimmunesystem.wordpress.com/wp-content/uploads/product.png'}))
+  with patch.object(m,'fetch',return_value=buf.getvalue()) as download:
+   m.sync([dict(self.posts[0],content="<img src='https://other.wordpress.com/wp-content/uploads/x.png' srcset='ignore 2x'>")],False)
+   proxy=m.image_path('https://i0.wp.com/proimmunesystem.wordpress.com/wp-content/uploads/product.png?w=100',False)
+   self.assertEqual(download.call_count,2)
+  self.assertTrue((self.root/proxy.lstrip('/')).is_file())
+  text=next((self.root/'_posts').glob('*.html')).read_text();self.assertNotIn('wordpress.com/wp-content',text);self.assertNotIn('srcset',text)
+  self.assertIn('/assets/images/',(self.root/'_data/static_images.json').read_text())
+ def test_large_images_keep_transparency_and_do_not_redownload(self):
+  from PIL import Image
+  path=self.root/'assets/images/product.png';path.parent.mkdir(parents=True)
+  image=Image.frombytes('RGB',(768,512),os.urandom(768*512*3));image.putalpha(180);image.save(path)
+  webp=m.optimize_image(path);self.assertEqual(webp.suffix,'.webp');self.assertLess(webp.stat().st_size,1_000_000);self.assertFalse(path.exists())
+  with Image.open(webp) as image:self.assertIn('A',image.getbands())
+ def test_editorial_additions_and_author_survive_source_refresh(self):
+  (self.root/'_editorial').mkdir();(self.root/'_data').mkdir()
+  (self.root/'_editorial/3.html').write_text('<h2>추가 근거</h2><p>출처를 확인한 설명</p>')
+  (self.root/'_data/editorial_updates.json').write_text(json.dumps({'3':{'modified':'2026-12-15T12:00:00+09:00'}}))
+  for content in ['<p>원문</p>','<p>원문 수정</p>']:
+   m.sync([dict(self.posts[0],content=content)],True)
+   text=next((self.root/'_posts').glob('*.html')).read_text();self.assertIn('출처를 확인한 설명',text);self.assertIn('면역뉴스 편집부',text);self.assertIn('2026-12-15T12:00:00+09:00',text)
 if __name__=='__main__':unittest.main()

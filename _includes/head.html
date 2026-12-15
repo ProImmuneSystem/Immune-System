@@ -1,7 +1,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+{% if page.page_number > 1 %}<meta name="robots" content="noindex, follow">{% endif %}
 {% if page.layout == 'category' and page.archive_slug != page.category_slug %}
-{% seo canonical=false %}
+{% seo canonical=false title=false %}<title>{{ page.title | escape }} · 이전 분류 | {{ site.title | escape }}</title>
 {% capture canonical_path %}/category/{{ page.category_slug }}/{% if page.page_number > 1 %}page/{{ page.page_number }}/{% endif %}{% endcapture %}
 <link rel="canonical" href="{{ canonical_path | absolute_url }}">
 {% elsif page.layout == 'listing' and page.listing_name == 'latest-news' %}

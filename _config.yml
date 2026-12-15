@@ -12,4 +12,4 @@ plugins:
   - jekyll-sitemap
   - jekyll-feed
 include: [".well-known"]
-exclude: ["_source", "compare", "scripts", "tests", "README.md", "Gemfile", "Gemfile.lock", "vendor", "content", "site", "글_추가_계획.md", "legacy"]
+exclude: ["_source", "_editorial", "compare", "scripts", "tests", "README.md", "requirements-sync.txt", "Gemfile", "Gemfile.lock", "vendor", "content", "site", "글_추가_계획.md", "legacy"]

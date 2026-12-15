@@ -11,7 +11,48 @@ SITE = 'proimmunesystem.wordpress.com'
 STATE = ROOT / '_data/sync_state.json'
 ALIASES = {'면역세포':'immune-cells','음식과 영양':'food-nutrition','영양제':'supplements','암의 이해':'understanding-cancer','생활과 여성 건강':'everyday-health','생활 건강':'everyday-health','병원과 보험':'hospital-insurance','연구와 논문':'research','해외 건강 자료':'global-health'}
 STRIP = re.compile(r'<(?:script|iframe)\b[^>]*>.*?</(?:script|iframe)\s*>', re.I|re.S)
-IMG = re.compile(r'https?://(?:proimmunesystem\.wordpress\.com|proimmunesystem\.files\.wordpress\.com|i[0-2]\.wp\.com)/[^\s\"\'<>),]+', re.I)
+IMG = re.compile(r'https?://(?:[a-z0-9.-]+\.wordpress\.com|i[0-2]\.wp\.com)/[^\s\"\'<>),]+', re.I)
+
+def optimize_image(path):
+    """Keep large raster assets below 1 MB, including transparent product images."""
+    from PIL import Image, ImageOps
+    variant = path.with_suffix('.webp')
+    if path.suffix.lower() in ('.png', '.jpg', '.jpeg') and variant.exists():
+        return variant
+    if not path.exists() or path.stat().st_size < 1_000_000:
+        return path
+    if path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
+        raise ValueError('Unsupported oversized image: ' + str(path))
+    with Image.open(path) as original:
+        if getattr(original, 'is_animated', False):
+            raise ValueError('Animated image needs an explicit optimization: ' + str(path))
+        image = ImageOps.exif_transpose(original).convert('RGBA' if 'A' in original.getbands() else 'RGB')
+        image.thumbnail((2048, 2048))
+        for quality in (85, 75, 65):
+            image.save(variant, format='WEBP', quality=quality, method=6)
+            if variant.stat().st_size < 1_000_000:
+                break
+        while variant.stat().st_size >= 1_000_000:
+            image.thumbnail((max(1, image.width * 3 // 4), max(1, image.height * 3 // 4)))
+            image.save(variant, format='WEBP', quality=65, method=6)
+    if path != variant:
+        path.unlink()
+    return variant
+
+def optimize_existing_assets():
+    replacements = {}
+    for path in sorted((ROOT/'assets/images').glob('*')):
+        variant = optimize_image(path)
+        if variant != path:
+            replacements['/assets/images/' + path.name] = '/assets/images/' + variant.name
+    for path in ROOT.rglob('*'):
+        if path.suffix not in ('.html', '.json', '.yml', '.css') or set(path.relative_to(ROOT).parts) & {'.git', '_site', 'vendor', 'node_modules'}:
+            continue
+        old = path.read_text(encoding='utf-8'); new = old
+        for source, target in replacements.items():
+            new = new.replace(source, target)
+        if new != old:
+            path.write_text(new, encoding='utf-8')
 
 def fetch(url):
     err = None
@@ -55,23 +96,27 @@ def image_path(raw, offline):
     if parsed.netloc in ('i0.wp.com','i1.wp.com','i2.wp.com'):
         host_and_path=parsed.path.lstrip('/'); url='https://'+host_and_path
         parsed=urlparse(url)
-    if parsed.netloc not in (SITE,'proimmunesystem.files.wordpress.com') or '/wp-content/uploads/' not in parsed.path and parsed.netloc == SITE:
+    if not parsed.hostname or not parsed.hostname.endswith('.wordpress.com'):
+        return raw
+    if not parsed.hostname.endswith('.files.wordpress.com') and '/wp-content/uploads/' not in parsed.path:
         return raw
     ext=Path(parsed.path).suffix.lower()
     if ext not in ('.png','.jpg','.jpeg','.webp','.gif','.svg'): return raw
     name=hashlib.sha256(url.encode()).hexdigest()[:18]+ext
     target=ROOT/'assets/images'/name
     if offline: return raw
+    if ext in ('.png', '.jpg', '.jpeg') and target.with_suffix('.webp').exists():
+        return '/assets/images/' + target.with_suffix('.webp').name
     if not target.exists():
         data=fetch(url)
         if len(data)<100 or data.lstrip().lower().startswith((b'<html', b'<!doctype')): raise ValueError('Invalid image response '+url)
         target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(data)
-    return '/assets/images/'+name
+    return '/assets/images/'+optimize_image(target).name
 
 def transform(content,offline):
     content=STRIP.sub('',content or '')
     # Replacing each srcset candidate with the full-size original yields incorrect descriptors.
-    content=re.sub(r'\s+(?:srcset|sizes|data-permalink|data-orig-file|data-large-file)="[^"]*"','',content)
+    content=re.sub(r'''\s+(?:srcset|sizes|data-permalink|data-orig-file|data-large-file)=(?:"[^"]*"|'[^']*')''','',content)
     content=IMG.sub(lambda m:image_path(m.group(0),offline),content)
     content=content.replace('/assets/images/','{{ site.baseurl }}/assets/images/')
     # Same-site content links stay within the mirror. WordPress image URLs are handled first.
@@ -116,9 +161,18 @@ def render_post(post,offline,date_overrides=None):
         published=datetime.fromisoformat(date)
         if source_modified.tzinfo is None: source_modified=source_modified.replace(tzinfo=published.tzinfo)
         if source_modified < published: modified=date
-    data={'layout':'post','title':title,'date':date,'last_modified_at':modified,'slug':slug,'categories':[], 'wp_categories':categories,'tags':list((post.get('tags') or {}).keys()),'excerpt':excerpt,'image':image,'wp_id':post['ID'],'permalink':path}
+    supplement=ROOT/'_editorial'/f"{post['ID']}.html"
+    if supplement.exists():
+        revision=json.loads((ROOT/'_data/editorial_updates.json').read_text(encoding='utf-8'))[str(post['ID'])]
+        modified=max(datetime.fromisoformat(modified), datetime.fromisoformat(revision['modified'])).isoformat()
+    data={'layout':'post','title':title,'date':date,'last_modified_at':modified,'slug':slug,'categories':[], 'wp_categories':categories,'tags':list((post.get('tags') or {}).keys()),'excerpt':excerpt,'image':image,'author':{'name':'면역뉴스 편집부','type':'Organization','url':'https://proimmunesystem.github.io/Immune-System/about/editorial/'},'wp_id':post['ID'],'permalink':path}
     front='---\n'+'\n'.join(k+': '+json.dumps(v,ensure_ascii=False) for k,v in data.items())+'\n---\n'
     content=transform(post.get('content'),offline)
+    if supplement.exists():
+        # Local editorial additions survive the next WordPress synchronization.
+        extra=transform(supplement.read_text(encoding='utf-8'),offline)
+        marker=re.search(r'<h2\b[^>]*>참고 자료</h2>',content)
+        content=content[:marker.start()]+extra+content[marker.start():] if marker else content+extra
     # Content may contain literal Liquid. The only intended template expression is our base URL.
     content=content.replace('{{ site.baseurl }}','__IMMUNE_BASEURL__')
     content='{% raw %}'+content+'{% endraw %}'
@@ -128,6 +182,10 @@ def render_post(post,offline,date_overrides=None):
 def sync(posts,offline,allow_empty=False):
     if not posts and not allow_empty: raise ValueError('Empty post list; refusing to delete local posts')
     date_overrides=publication_dates()
+    static_sources=ROOT/'_data/static-media.json'
+    if static_sources.exists():
+        images={key:image_path(url,offline) for key,url in json.loads(static_sources.read_text(encoding='utf-8')).items()}
+        write_if_changed(ROOT/'_data/static_images.json',json.dumps(images,ensure_ascii=False,sort_keys=True,indent=2)+'\n')
     if (ROOT/'_data/home-media.json').exists():
         sources=json.loads((ROOT/'_data/home-media.json').read_text(encoding='utf-8'))
         home_images={name:image_path(url,offline) for name,url in sources.items()}
@@ -153,8 +211,8 @@ def sync(posts,offline,allow_empty=False):
         count=max(1,(total+9)//10)
         for n in range(1,count+1):
             suffix='' if n==1 else 'page/'+str(n)+'/'
-            data={'layout':'category','title':name,'category_slug':canonical,'archive_slug':slug,'page_number':n,'category_pages':count,'permalink':'/category/'+slug+'/'+suffix}
-            if slug != canonical: data['sitemap']=False
+            data={'layout':'category','title':name if n==1 else f'{name} {n}페이지','category_slug':canonical,'archive_slug':slug,'page_number':n,'category_pages':count,'permalink':'/category/'+slug+'/'+suffix}
+            if slug != canonical or n > 1: data['sitemap']=False
             raw='---\n'+'\n'.join(k+': '+json.dumps(v,ensure_ascii=False) for k,v in data.items())+'\n---\n'
             dirty+=write_if_changed(ROOT/'category'/slug/suffix/'index.html',raw)
         page_dir=ROOT/'category'/slug/'page'
@@ -165,14 +223,16 @@ def sync(posts,offline,allow_empty=False):
     for name in ('all-news','latest-news'):
         for n in range(1,max(1,(len(posts)+11)//12)+1):
             suffix='' if n==1 else 'page/'+str(n)+'/'
-            data={'layout':'listing','title':'전체 기사' if name=='all-news' else '최신 기사','page_number':n,'listing_name':name,'permalink':'/'+name+'/'+suffix}
-            if name == 'latest-news': data['sitemap']=False
+            title='전체 기사' if name=='all-news' else '최신 기사'
+            data={'layout':'listing','title':title if n==1 else f'{title} {n}페이지','page_number':n,'listing_name':name,'permalink':'/'+name+'/'+suffix}
+            if name == 'latest-news' or n > 1: data['sitemap']=False
             raw='---\n'+'\n'.join(k+': '+json.dumps(v,ensure_ascii=False) for k,v in data.items())+'\n---\n'
             dirty+=write_if_changed(ROOT/name/suffix/'index.html',raw)
         page_dir=ROOT/name/'page'
         if page_dir.exists():
             for index in page_dir.glob('*/index.html'):
                 if index.parent.name.isdigit() and int(index.parent.name)>max(1,(len(posts)+11)//12): index.unlink();dirty+=1
+    if not offline: optimize_existing_assets()
     print(f'posts={len(posts)} categories={len(categories)} changed_files={dirty} images={len(list((ROOT/"assets/images").glob("*")))}')
 
 def main():
