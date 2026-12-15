@@ -18,7 +18,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python scripts/sync_wp.py
+      - run: |
+          python -m pip install -r requirements-sync.txt
+          python scripts/sync_wp.py
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
@@ -37,7 +39,6 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/_site" /tmp/immune-site/Immune-System
           python -m http.server 8765 --directory /tmp/immune-site >/tmp/http.log 2>&1 &
           node tests/visual_compare.cjs
-          python -m pip install Pillow
           python tests/make_comparison.py
       - name: Save initial side-by-side screenshots
         run: |
