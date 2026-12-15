@@ -103,6 +103,14 @@ def check(root):
     if oversized: errors.append('Oversized images: ' + ', '.join(oversized))
     if articles == 0 or authors != articles: errors.append('Missing article authors')
     if not (root/'about/editorial/index.html').is_file(): errors.append('Author page missing')
+    homepage = documents.get('index.html')
+    websites = [n for schema in homepage.schemas for n in schema_nodes(schema) if n.get('@type') == 'WebSite'] if homepage else []
+    if len(websites) != 1 or any(websites[0].get(k) != v for k, v in {
+        'name': '면역뉴스', 'alternateName': 'Pro Immune System', 'url': BASE + '/'
+    }.items()):
+        errors.append('Homepage WebSite identity missing or duplicated')
+    if '<meta property="og:site_name" content="면역뉴스"' not in (root/'index.html').read_text():
+        errors.append('Homepage og:site_name changed')
     ownership = root/'googleafaaffe5655d124f.html'
     if not ownership.is_file() or ownership.read_text().strip() != 'google-site-verification: googleafaaffe5655d124f.html':
         errors.append('Google ownership file path or contents changed')

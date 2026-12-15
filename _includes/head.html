@@ -9,6 +9,9 @@
 {% seo canonical=false %}
 {% capture canonical_path %}/all-news/{% if page.page_number > 1 %}page/{{ page.page_number }}/{% endif %}{% endcapture %}
 <link rel="canonical" href="{{ canonical_path | absolute_url }}">
+{% elsif page.url == '/' %}
+{% capture homepage_seo %}{% seo %}{% endcapture %}
+{{ homepage_seo | replace: '"@type":"WebSite"', '"@type":"WebSite","alternateName":"Pro Immune System"' }}
 {% else %}{% seo %}{% endif %}
 {% if site.naver_verification != empty %}<meta name="naver-site-verification" content="{{ site.naver_verification | escape }}">{% endif %}
 {% if site.google_verification != empty %}<meta name="google-site-verification" content="{{ site.google_verification | escape }}">{% endif %}
