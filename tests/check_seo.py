@@ -103,6 +103,9 @@ def check(root):
     if oversized: errors.append('Oversized images: ' + ', '.join(oversized))
     if articles == 0 or authors != articles: errors.append('Missing article authors')
     if not (root/'about/editorial/index.html').is_file(): errors.append('Author page missing')
+    ownership = root/'googleafaaffe5655d124f.html'
+    if not ownership.is_file() or ownership.read_text().strip() != 'google-site-verification: googleafaaffe5655d124f.html':
+        errors.append('Google ownership file path or contents changed')
     result = dict(html_documents=len(documents), wordpress_upload_references=remote_wp,
                   google_trends_references=trends, sitemap_urls=len(urls),
                   sitemap_pagination_urls=len(sitemap_pages), pagination_pages=paginations,
