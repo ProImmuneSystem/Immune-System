@@ -4,17 +4,9 @@
   url: /latest-news/
 - name: 면역 지식
   url: /immune-guide/
-- name: 면역세포
-  url: /category/immune-cells/
-- name: 영양제
-  url: /category/supplements/
-- name: 음식과 영양
-  url: /category/food-nutrition/
-- name: 암의 이해
-  url: /cancer-guide/
 - name: 생활 건강
   url: /category/everyday-health/
-- name: 병원과 보험
+- name: 전국 병원 찾기
   url: /hospitals/
 - name: 연구와 논문
   url: /category/research/
